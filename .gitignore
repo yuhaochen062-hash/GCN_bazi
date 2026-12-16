@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Local credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local data and experiment artifacts
+/data/*
+!/data/.gitkeep
+/run/*
+!/run/.gitkeep
+/runs/
+*.ckpt
+*.pth
+*.pt
+*.safetensors
