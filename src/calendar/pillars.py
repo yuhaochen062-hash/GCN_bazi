@@ -1,86 +1,81 @@
-Tiangan = ["甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸"]
-Dizhi = ["子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥"]
-JIE = [
-    "立春", "惊蛰", "清明", "立夏",
-    "芒种", "小暑", "立秋", "白露",
-    "寒露", "立冬", "大雪", "小寒"
-]
-# JDN(2024-01-01) = 2460311，此日为甲子(#0)
-from julian_day import gregorian_to_jdn
-from datetime import datetime
-from solar_terms import get_previous_jie
-from solar_terms import get_solar_term
+"""公历转四柱。无时区时间按 UTC+8 解释，带时区时间先换算。"""
 
-#日柱
+from datetime import datetime
+
+if __package__:
+    from .julian_day import gregorian_to_jdn
+    from .solar_terms import get_solar_term, local_time
+else:  # 兼容从仓库直接运行 src/calendar/test.py
+    from julian_day import gregorian_to_jdn
+    from solar_terms import get_solar_term, local_time
+
+Tiangan = list("甲乙丙丁戊己庚辛壬癸")
+Dizhi = list("子丑寅卯辰巳午未申酉戌亥")
+JIE = [
+    "立春",
+    "惊蛰",
+    "清明",
+    "立夏",
+    "芒种",
+    "小暑",
+    "立秋",
+    "白露",
+    "寒露",
+    "立冬",
+    "大雪",
+    "小寒",
+]
+
+
 def generate_ganzhi_cycle(index):
-    tiangan_index = index % 10
-    dizhi_index = index % 12
-    return tiangan_index,dizhi_index
+    return index % 10, index % 12
+
 
 def calculate_day_pillar(year, month, day):
-    jdn = gregorian_to_jdn(year, month, day)
-    reference = 2460311
-    days_since_reference = jdn - reference
-    day_index = days_since_reference % 60
-    return generate_ganzhi_cycle(day_index)
+    # 2024-01-01 甲子
+    return generate_ganzhi_cycle(gregorian_to_jdn(year, month, day) - 2460311)
 
-#时柱
+
 def calculate_hour_pillar(year, month, day, hour):
-    rigan_index, _ = calculate_day_pillar(year, month, day)
+    if not 0 <= hour < 24:
+        raise ValueError("hour must be in 0..23")
+    stem, _ = calculate_day_pillar(year, month, day)
+    # 23 点按次日日干起子时，日柱本身到零点才更换。
+    branch = ((hour + 1) // 2) % 12
+    return (2 * (stem + int(hour == 23)) + branch) % 10, branch
 
 
-    if hour == 23:
-        rigan_index = rigan_index + 1
-    
-    rigan_index = rigan_index % 5
-    tiangan_index = 0 + 2 * rigan_index
-    dizhi_index = (( hour + 1 ) // 2 ) % 12
-    tiangan_index = (tiangan_index + dizhi_index) % 10
-    return tiangan_index, dizhi_index
-
-#年柱
 def calculate_year_pillar(birth_time: datetime) -> tuple[int, int]:
-    
-    t = get_solar_term(birth_time.year, "立春")
-    if birth_time < t:
-        year = birth_time.year - 1
-    else:
-        year = birth_time.year  
-    year_index = (year - 1984) % 60
-    return generate_ganzhi_cycle(year_index)
+    dt = local_time(birth_time)
+    year = dt.year - int(dt < get_solar_term(dt.year, "立春"))
+    return generate_ganzhi_cycle(year - 1984)
 
-#月柱
+
 def calculate_month_pillar(birth_time: datetime) -> tuple[int, int]:
-    year_tiangan_index, _ = calculate_year_pillar(birth_time)
-    
-    jieqi = get_previous_jie(birth_time).getName()
-    month_index = JIE.index(jieqi)
-    month_dizhi_index = (month_index + 2) % 12
-    month_tiangan_index = ((year_tiangan_index % 5) * 2 + 2 + month_index) % 10
-    return month_tiangan_index, month_dizhi_index
+    dt = local_time(birth_time)
+    stem, _ = calculate_year_pillar(dt)
+    # 1 月小寒之前仍是上年大雪所在的子月。
+    index = 10
+    for i in (11, *range(11)):
+        if dt < get_solar_term(dt.year, JIE[i]):
+            break
+        index = i
+    return (2 * stem + 2 + index) % 10, (index + 2) % 12
+
 
 def calculate_bazi(birth_time: datetime) -> dict[str, tuple[int, int]]:
-    year_tiangan_index, year_dizhi_index = calculate_year_pillar(birth_time)
-    month_tiangan_index, month_dizhi_index = calculate_month_pillar(birth_time)
-    day_tiangan_index, day_dizhi_index = calculate_day_pillar(birth_time.year, birth_time.month, birth_time.day)
-    hour_tiangan_index, hour_dizhi_index = calculate_hour_pillar(birth_time.year, birth_time.month, birth_time.day, birth_time.hour)
+    dt = local_time(birth_time)
     return {
-        "year": (year_tiangan_index, year_dizhi_index),
-        "month": (month_tiangan_index, month_dizhi_index),  
-        "day": (day_tiangan_index, day_dizhi_index),
-        "hour": (hour_tiangan_index, hour_dizhi_index)
+        "year": calculate_year_pillar(dt),
+        "month": calculate_month_pillar(dt),
+        "day": calculate_day_pillar(dt.year, dt.month, dt.day),
+        "hour": calculate_hour_pillar(dt.year, dt.month, dt.day, dt.hour),
     }
+
 
 def bazi_to_string(bazi: dict[str, tuple[int, int]]) -> dict[str, str]:
-    return {
-        name: Tiangan[tiangan] + Dizhi[dizhi]
-        for name, (tiangan, dizhi) in bazi.items()
-    }
-    
+    return {name: Tiangan[g] + Dizhi[z] for name, (g, z) in bazi.items()}
+
 
 if __name__ == "__main__":
-    birth_time = datetime(2024, 1, 1, 12, 0, 0)
-    bazi = calculate_bazi(birth_time)
-
-    for name, (tiangan, dizhi) in bazi.items():
-        print(name, Tiangan[tiangan] + Dizhi[dizhi])
+    print(bazi_to_string(calculate_bazi(datetime(2024, 1, 1, 12))))

@@ -21,3 +21,5 @@ __pycache__/
 *.pth
 *.pt
 *.safetensors
+
+.ruff_cache/
