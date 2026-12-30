@@ -116,7 +116,7 @@ def fit(kind, x, y, parts, base, seed, epochs):
     return logits, gates, history
 
 
-def train_model(model, x, y, parts, base, seed, epochs):
+def train_model(model, x, y, parts, base, seed, epochs, *, weights=None):
     """使用验证集选轮次。返回时 model 已恢复为最佳状态，供后续提取向量。"""
     tr, va, te = parts
     rng = torch.Generator().manual_seed(seed)
@@ -128,7 +128,12 @@ def train_model(model, x, y, parts, base, seed, epochs):
         model.train()
         for i in tr[torch.randperm(len(tr), generator=rng)].split(1024):
             opt.zero_grad(set_to_none=True)
-            loss = criterion(base[i] + model(x[i]).reshape_as(base[i]), y[i])
+            scores = base[i] + model(x[i]).reshape_as(base[i])
+            if weights is None:
+                loss = criterion(scores, y[i])
+            else:
+                # 训练折权重全局均值为一，保持不同批次的相对权重。
+                loss = (weights[i] * criterion(scores, y[i], reduction="none")).mean()
             if not loss.isfinite():
                 raise ValueError("训练损失非有限")
             loss.backward()
