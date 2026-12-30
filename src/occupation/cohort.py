@@ -49,7 +49,7 @@ def chart(day):
     return tuple(v for g, z in pillars for v in (g, z + 10))
 
 
-def clean(rows):
+def clean(rows, *, last_year=1999):
     dates = {(r["dob"], r["precision"], r["calendar"]) for r in rows}
     regions = {r["country"] for r in rows}
     jobs = {JOBS[r["job"]] for r in rows}
@@ -62,7 +62,7 @@ def clean(rows):
         day = date.fromisoformat(stamp.split("T")[0])
     except ValueError:
         return "invalid_date"
-    if not 1940 <= day.year <= 1999:
+    if not 1940 <= day.year <= last_year:
         return "year_range"
     if len(regions) != 1:
         return "multiple_regions"
@@ -77,7 +77,7 @@ def clean(rows):
     return Record(day, regions.pop(), gender, chart(day), jobs.pop())
 
 
-def load(folder):
+def load(folder, *, last_year=1999):
     grouped = defaultdict(list)
     provenance = {}
     for c in COUNTRIES:
@@ -94,7 +94,7 @@ def load(folder):
     excluded = Counter()
     keep = []
     for person in sorted(grouped):
-        out = clean(grouped[person])
+        out = clean(grouped[person], last_year=last_year)
         if isinstance(out, str):
             excluded[out] += 1
         else:
@@ -124,6 +124,8 @@ def split(records, protocol):
             part = int(bucket >= 70) + int(bucket >= 85)
         elif protocol == "time":
             part = int(row.day.year >= 1980) + int(row.day.year >= 1990)
+        elif protocol == "forward":
+            part = int(row.day.year >= 1990) + int(row.day.year >= 2000)
         elif protocol == "external":
             part = 2 if row.region == "Q148" else int(bucket >= 80)
         else:
