@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 from copy import deepcopy
-from math import cos, pi, sin
+from math import cos, isfinite, pi, sin
 
 import torch
 from torch import nn
@@ -102,17 +102,25 @@ def predict(model, x, idx):
 
 
 def fit(kind, x, y, parts, base, seed, epochs):
-    tr, va, te = parts
+    tr = parts[0]
     torch.manual_seed(seed)
-    rng = torch.Generator().manual_seed(seed)
     outputs = base.shape[1] if base.ndim == 2 else 1
-    criterion = F.cross_entropy if outputs > 1 else F.binary_cross_entropy_with_logits
     if kind in ("background", "calendar"):
         # 未在训练集出现的国籍等指示列不能携带随机初始化信息。
         x = x[:, x[tr].abs().sum(0) > 0]
         model = nn.Sequential(nn.Linear(x.shape[1], 32), nn.GELU(), nn.Linear(32, outputs))
     else:
         model = Chart(kind, seed, outputs=outputs)
+    logits, history = train_model(model, x, y, parts, base, seed, epochs)
+    gates = model.gates().detach().numpy() if kind == "learned" else None
+    return logits, gates, history
+
+
+def train_model(model, x, y, parts, base, seed, epochs):
+    """使用验证集选轮次。返回时 model 已恢复为最佳状态，供后续提取向量。"""
+    tr, va, te = parts
+    rng = torch.Generator().manual_seed(seed)
+    criterion = F.cross_entropy if base.ndim == 2 else F.binary_cross_entropy_with_logits
     opt = torch.optim.AdamW(model.parameters(), lr=0.005, weight_decay=0.01)
     history = []
     best = float("inf")
@@ -127,6 +135,8 @@ def fit(kind, x, y, parts, base, seed, epochs):
             opt.step()
         model.eval()
         valid = criterion(base[va] + predict(model, x, va), y[va]).item()
+        if not isfinite(valid):
+            raise ValueError("验证损失非有限")
         history.append(valid)
         if valid < best:
             best = valid
@@ -135,5 +145,4 @@ def fit(kind, x, y, parts, base, seed, epochs):
     logits = base.clone()
     for part in (tr, va, te):
         logits[part] += predict(model, x, part)
-    gates = model.gates().detach().numpy() if kind == "learned" else None
-    return logits, gates, history
+    return logits, history

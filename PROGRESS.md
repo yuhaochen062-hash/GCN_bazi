@@ -44,3 +44,7 @@ python -m src.predict runs/*all* 2004-02-29T12:00 --mask 日支
 ## 2026-12-30 多职业与职业五行
 
 完成 43 个职业编号、19 个职业组、71,423 人的审计与 CPU 实验。主划分、年代留出和国籍留出各运行五个种子。两套职业五行归类未表现出稳定优势。小类与跨库验证仍是关键缺口。见 MULTI.md。39 项测试通过，离线计数表重训一致。已有缓存可从 python -m src.occupation.multi --protocol group 复现。
+
+## 2026-12-30 职业 Embedding
+
+19 个职业各 8 维，三种划分、五个种子、分层置乱和公历增量对照完成。主划分的离线向量、相似度和近邻表与完整记录训练结果逐字节相同。43 项测试通过。见 JOB_EMBEDDING.md。已有缓存运行 python -m src.occupation.embedding --protocol group。下一步应在出生年代和各职业覆盖更均衡的独立人群中检验相似性。
