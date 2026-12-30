@@ -16,22 +16,24 @@ COUNTRIES = ("Q17", "Q148", "Q865", "Q884")
 FIELDS = ("country", "person", "job", "dob", "precision", "calendar", "gender")
 
 
-def query(country):
+DEFAULT_JOBS = ("Q937857", "Q33999", "Q177220", "Q10871364")
+
+
+def query(country, jobs=DEFAULT_JOBS):
     if country not in COUNTRIES:
         raise ValueError(country)
-    return (
-        """SELECT DISTINCT ?person ?job ?dob ?precision ?calendar ?gender WHERE {
-  VALUES ?job { wd:Q937857 wd:Q33999 wd:Q177220 wd:Q10871364 }
-  ?person wdt:P27 wd:%s ; wdt:P106 ?job ; wdt:P31 wd:Q5 ;
+    if not jobs or any(not (j.startswith("Q") and j[1:].isdigit()) for j in jobs):
+        raise ValueError("职业编号无效")
+    return """SELECT DISTINCT ?person ?job ?dob ?precision ?calendar ?gender WHERE {{
+  VALUES ?job {{ {} }}
+  ?person wdt:P27 wd:{} ; wdt:P106 ?job ; wdt:P31 wd:Q5 ;
           p:P569 ?claim .
   ?claim a wikibase:BestRank ; psv:P569 ?value .
   ?value wikibase:timeValue ?dob ; wikibase:timePrecision ?precision ;
          wikibase:timeCalendarModel ?calendar .
-  OPTIONAL { ?person wdt:P21 ?gender }
-}
-"""
-        % country
-    )
+  OPTIONAL {{ ?person wdt:P21 ?gender }}
+}}
+""".format(" ".join("wd:" + j for j in jobs), country)
 
 
 def parse_json(data):
@@ -43,15 +45,15 @@ def normalized(row, country):
     return tuple((country if k == "country" else row.get(k, "")).rsplit("/", 1)[-1] for k in FIELDS)
 
 
-def fetch(country):
-    url = ENDPOINT + "?" + urlencode({"query": query(country), "format": "json"})
+def fetch(country, jobs=DEFAULT_JOBS):
+    url = ENDPOINT + "?" + urlencode({"query": query(country, jobs), "format": "json"})
     req = Request(url, headers={"User-Agent": AGENT, "Accept": "application/sparql-results+json"})
     with urlopen(req, timeout=180) as response:
         data = json.load(response)
     return [normalized(r, country) for r in parse_json(data)]
 
 
-def save(folder, country, rows):
+def save(folder, country, rows, jobs=DEFAULT_JOBS):
     dest = folder / f"{country}.csv"
     if not rows or any(not all(r[:6]) or r[0] != country for r in rows):
         raise ValueError(f"{country} 查询为空或字段不完整")
@@ -64,7 +66,7 @@ def save(folder, country, rows):
     info = {
         "retrieved_utc": datetime.now(timezone.utc).isoformat(),
         "source": ENDPOINT,
-        "query": query(country),
+        "query": query(country, jobs),
         "license": "CC0-1.0",
         "sha256": sha256(dest.read_bytes()).hexdigest(),
     }

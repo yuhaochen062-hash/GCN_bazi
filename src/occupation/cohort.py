@@ -49,10 +49,10 @@ def chart(day):
     return tuple(v for g, z in pillars for v in (g, z + 10))
 
 
-def clean(rows, *, last_year=1999):
+def clean(rows, *, last_year=1999, job_map=JOBS):
     dates = {(r["dob"], r["precision"], r["calendar"]) for r in rows}
     regions = {r["country"] for r in rows}
-    jobs = {JOBS[r["job"]] for r in rows}
+    jobs = {job_map[r["job"]] for r in rows}
     if len(dates) != 1:
         return "multiple_dates"
     stamp, prec, calendar = dates.pop()
@@ -115,7 +115,7 @@ def load(folder, *, last_year=1999):
     return keep, stats
 
 
-def split(records, protocol):
+def split(records, protocol, *, classes=2):
     # 分组与训练随机种子解耦。区域外推时测试组优先，删去开发集中重叠的三柱。
     parts = [[], [], []]
     for i, row in enumerate(records):
@@ -124,6 +124,8 @@ def split(records, protocol):
             part = int(bucket >= 70) + int(bucket >= 85)
         elif protocol == "time":
             part = int(row.day.year >= 1980) + int(row.day.year >= 1990)
+        elif protocol == "time1980":
+            part = int(row.day.year >= 1970) + int(row.day.year >= 1980)
         elif protocol == "forward":
             part = int(row.day.year >= 1990) + int(row.day.year >= 2000)
         elif protocol == "external":
@@ -135,6 +137,6 @@ def split(records, protocol):
     for part in reversed(parts):
         part[:] = [i for i in part if records[i].tokens not in reserved]
         reserved.update(records[i].tokens for i in part)
-    if any(len({records[i].sport for i in part}) != 2 for part in parts):
-        raise ValueError("每个划分至少要有两个职业组")
+    if any({records[i].sport for i in part} != set(range(classes)) for part in parts):
+        raise ValueError("每个划分必须覆盖全部职业组")
     return parts

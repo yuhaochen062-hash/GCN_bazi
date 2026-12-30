@@ -20,7 +20,7 @@ NAMES = {
 }
 
 
-def export(folder, cfg, audit, summary, mats, counts):
+def export_graph(folder, cfg, mats, counts):
     _, labels, _ = load_reference()
     support = counts.sum((0, 1))
     mean = mats.mean(0)
@@ -71,6 +71,10 @@ def export(folder, cfg, audit, summary, mats, counts):
         ],
         edges(),
     )
+
+
+def export(folder, cfg, audit, summary, mats, counts):
+    export_graph(folder, cfg, mats, counts)
     lines = [
         "# 三柱是否改善职业分类？",
         "",

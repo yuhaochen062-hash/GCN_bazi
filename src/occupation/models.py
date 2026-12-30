@@ -46,12 +46,14 @@ def traditional_graph():
 
 
 class Chart(nn.Module):
-    def __init__(self, kind, seed, dim=8):
+    def __init__(self, kind, seed, dim=8, outputs=1):
         super().__init__()
         self.kind = kind
         self.embed = nn.Embedding(22, dim)
         self.pos = nn.Embedding(6, dim)
-        self.read = nn.Sequential(nn.Flatten(), nn.Linear(6 * dim, 16), nn.GELU(), nn.Linear(16, 1))
+        self.read = nn.Sequential(
+            nn.Flatten(), nn.Linear(6 * dim, 16), nn.GELU(), nn.Linear(16, outputs)
+        )
         if kind == "mlp":
             return
         self.message = nn.Linear(2 * dim, dim)
@@ -79,7 +81,7 @@ class Chart(nn.Module):
             a = self.gates()[tokens[:, :, None], tokens[:, None, :]] * self.off_diagonal
             m = torch.bmm(a.transpose(1, 2), h) / 5
             h = h + F.gelu(self.message(torch.cat([h, m], dim=2)))
-        return self.read(h).flatten()
+        return self.read(h).squeeze(-1)
 
 
 def permute(records, idx, y, seed):
@@ -96,19 +98,21 @@ def permute(records, idx, y, seed):
 
 @torch.no_grad()
 def predict(model, x, idx):
-    return torch.cat([model(x[i]).flatten() for i in idx.split(2048)])
+    return torch.cat([model(x[i]).reshape(len(i), -1).squeeze(-1) for i in idx.split(2048)])
 
 
 def fit(kind, x, y, parts, base, seed, epochs):
     tr, va, te = parts
     torch.manual_seed(seed)
     rng = torch.Generator().manual_seed(seed)
+    outputs = base.shape[1] if base.ndim == 2 else 1
+    criterion = F.cross_entropy if outputs > 1 else F.binary_cross_entropy_with_logits
     if kind in ("background", "calendar"):
         # 未在训练集出现的国籍等指示列不能携带随机初始化信息。
         x = x[:, x[tr].abs().sum(0) > 0]
-        model = nn.Sequential(nn.Linear(x.shape[1], 32), nn.GELU(), nn.Linear(32, 1))
+        model = nn.Sequential(nn.Linear(x.shape[1], 32), nn.GELU(), nn.Linear(32, outputs))
     else:
-        model = Chart(kind, seed)
+        model = Chart(kind, seed, outputs=outputs)
     opt = torch.optim.AdamW(model.parameters(), lr=0.005, weight_decay=0.01)
     history = []
     best = float("inf")
@@ -116,13 +120,13 @@ def fit(kind, x, y, parts, base, seed, epochs):
         model.train()
         for i in tr[torch.randperm(len(tr), generator=rng)].split(1024):
             opt.zero_grad(set_to_none=True)
-            loss = F.binary_cross_entropy_with_logits(base[i] + model(x[i]).flatten(), y[i])
+            loss = criterion(base[i] + model(x[i]).reshape_as(base[i]), y[i])
             if not loss.isfinite():
                 raise ValueError("训练损失非有限")
             loss.backward()
             opt.step()
         model.eval()
-        valid = F.binary_cross_entropy_with_logits(base[va] + predict(model, x, va), y[va]).item()
+        valid = criterion(base[va] + predict(model, x, va), y[va]).item()
         history.append(valid)
         if valid < best:
             best = valid
